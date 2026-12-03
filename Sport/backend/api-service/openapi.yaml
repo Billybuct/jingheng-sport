@@ -1,0 +1,1985 @@
+openapi: 3.1.0
+info:
+  title: Sport API Service
+  version: 1.0.0
+  description: |
+    本地 Sport/Agent API，并保留 Rehab Android 兼容接口。
+    除健康检查和登录外均使用 Bearer token。竞衡 Sport 客户端已接入登录、档案/状态同步和 Agent。
+servers:
+  - url: http://127.0.0.1:18765
+    description: 本地联调（生产必须置于 HTTPS 之后）
+security:
+  - bearerAuth: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: Sport
+  - name: Agent
+  - name: Rehab
+  - name: Admin
+
+paths:
+  /v1/health/live:
+    get:
+      tags: [Health]
+      operationId: getLiveness
+      security: []
+      responses:
+        '200':
+          description: 进程可响应
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LivenessResponse'}
+  /v1/health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: 数据库可用
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+        '503': {$ref: '#/components/responses/HealthUnavailable'}
+  /v1/health/ready:
+    get:
+      tags: [Health]
+      operationId: getReadiness
+      security: []
+      responses:
+        '200':
+          description: 数据库可用且迁移完成
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+        '503': {$ref: '#/components/responses/HealthUnavailable'}
+
+  /v1/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: {type: string, minLength: 1, maxLength: 64}
+                password: {type: string, maxLength: 128, format: password}
+      responses:
+        '200':
+          description: 登录成功
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /v1/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: 当前服务端身份
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [user, request_id]
+                properties:
+                  user: {$ref: '#/components/schemas/User'}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /v1/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyObject'}
+      responses:
+        '200':
+          description: 当前 token 已撤销
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+
+  /v1/sport/profile:
+    get:
+      tags: [Sport]
+      operationId: getSportProfile
+      responses:
+        '200':
+          description: 当前主体的 Sport 档案；尚未创建时为 null
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SportProfileResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Sport]
+      operationId: putSportProfile
+      description: 首次创建 expected_version=0；以后必须传当前版本；相同内容重试返回 replayed=true。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SportProfileInput'}
+      responses:
+        '200':
+          description: 已创建或更新
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SportProfileResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+  /v1/sport/state:
+    get:
+      tags: [Sport]
+      operationId: getSportState
+      responses:
+        '200':
+          description: 当前主体的本机 schema 2–4 快照；尚未同步时为 null
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SportStateResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Sport]
+      operationId: putSportState
+      description: owner 必须与 token 主体一致；首次创建 expected_version=0；相同内容重试返回 replayed=true。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version, state]
+              properties:
+                expected_version: {type: integer, minimum: 0}
+                state: {$ref: '#/components/schemas/SportState'}
+      responses:
+        '200':
+          description: 已同步
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SportStateResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+
+  /v1/agent/conversations:
+    get:
+      tags: [Agent]
+      operationId: listAgentConversations
+      parameters:
+        - {$ref: '#/components/parameters/Limit50'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: 当前主体的会话，按 updated_at 倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [conversations, page, request_id]
+                properties:
+                  conversations:
+                    type: array
+                    items: {$ref: '#/components/schemas/AgentConversation'}
+                  page: {$ref: '#/components/schemas/Page'}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/agent/conversations/{conversationId}:
+    get:
+      tags: [Agent]
+      operationId: getAgentConversation
+      parameters:
+        - {$ref: '#/components/parameters/ConversationId'}
+        - {$ref: '#/components/parameters/Limit100'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: 当前主体的会话和消息，消息按创建时间正序
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [conversation, messages, page, request_id]
+                properties:
+                  conversation: {$ref: '#/components/schemas/AgentConversation'}
+                  messages:
+                    type: array
+                    items: {$ref: '#/components/schemas/AgentMessage'}
+                  page: {$ref: '#/components/schemas/Page'}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/agent/chat:
+    post:
+      tags: [Agent]
+      operationId: chatWithAgent
+      description: client_message_id 在当前账号内唯一；重试返回原回复，不重复调用 DeepSeek。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_message_id, message]
+              properties:
+                client_message_id:
+                  type: string
+                  minLength: 8
+                  maxLength: 80
+                  pattern: '^(?!.*:assistant$)[A-Za-z0-9._:-]+$'
+                message: {type: string, minLength: 1, maxLength: 20000}
+                conversation_id: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 幂等重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentChatResponse'}
+        '201':
+          description: 新回复已创建
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentChatResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '502': {$ref: '#/components/responses/AiFailure'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/AiTimeout'}
+
+  /v1/patients:
+    get:
+      tags: [Rehab]
+      operationId: listPatients
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 200}
+        - name: cursor
+          in: query
+          schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 患者本人或医生负责患者
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PatientListResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/patients/{patientId}:
+    get:
+      tags: [Rehab]
+      operationId: getPatientProfileAlias
+      parameters:
+        - {$ref: '#/components/parameters/PatientId'}
+      responses:
+        '200':
+          description: profile 兼容别名
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PatientProfileResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/patients/{patientId}/profile:
+    parameters:
+      - {$ref: '#/components/parameters/PatientId'}
+    get:
+      tags: [Rehab]
+      operationId: getPatientProfile
+      responses:
+        '200':
+          description: 患者档案
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PatientProfileResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [Rehab]
+      operationId: putPatientProfile
+      description: 仅负责医生；必须发送当前 expected_version，首次建立资料时为 0；相同内容重试返回 replayed=true。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PatientProfileInput'}
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok, profile, replayed, request_id]
+                properties:
+                  ok: {const: true}
+                  profile: {$ref: '#/components/schemas/PatientProfile'}
+                  replayed: {type: boolean}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+  /v1/patients/{patientId}/prescription:
+    parameters:
+      - {$ref: '#/components/parameters/PatientId'}
+    get:
+      tags: [Rehab]
+      operationId: getPrescription
+      responses:
+        '200':
+          description: 当前方案；不存在时为 null
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrescriptionResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Rehab]
+      operationId: putPrescription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PrescriptionInput'}
+      responses:
+        '200':
+          description: 已发布
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok, prescription, request_id]
+                properties:
+                  ok: {const: true}
+                  prescription: {$ref: '#/components/schemas/Prescription'}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/patients/{patientId}/sessions:
+    get:
+      tags: [Rehab]
+      operationId: listPatientSessions
+      parameters:
+        - {$ref: '#/components/parameters/PatientId'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 200}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: 按创建时间倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sessions, page, request_id]
+                properties:
+                  sessions:
+                    type: array
+                    items: {$ref: '#/components/schemas/RehabSession'}
+                  page: {$ref: '#/components/schemas/Page'}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/patients/{patientId}/advice:
+    parameters:
+      - {$ref: '#/components/parameters/PatientId'}
+    get:
+      tags: [Rehab]
+      operationId: listAdvice
+      parameters:
+        - {$ref: '#/components/parameters/Limit100Default100'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: 医生可见 draft+approved；患者仅 approved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdviceListResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Rehab]
+      operationId: createAdvice
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdviceInput'}
+      responses:
+        '200':
+          description: 已保存或幂等重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdviceWriteResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/patients/{patientId}/advice-draft:
+    post:
+      tags: [Rehab, Agent]
+      operationId: createAgentAdviceDraft
+      parameters:
+        - {$ref: '#/components/parameters/PatientId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                session_id: {$ref: '#/components/schemas/NullableResourceId'}
+                client_request_id: {type: string, minLength: 8, maxLength: 128}
+                instructions: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '200':
+          description: draft 已创建或重放；患者不可见
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdviceDraftResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '502': {$ref: '#/components/responses/AiFailure'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {$ref: '#/components/responses/AiTimeout'}
+
+  /v1/sessions/{sessionId}:
+    get:
+      tags: [Rehab]
+      operationId: getSessionReport
+      parameters:
+        - {$ref: '#/components/parameters/SessionId'}
+      responses:
+        '200':
+          description: 会话汇总、实际归档计数和复核
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionReportResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/sessions/{sessionId}/review:
+    put:
+      tags: [Rehab]
+      operationId: putSessionReview
+      description: 仅负责医生；必须发送当前 expected_version，首次复核时为 0；相同内容重试返回 replayed=true。
+      parameters:
+        - {$ref: '#/components/parameters/SessionId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [content, status, expected_version]
+              properties:
+                content: {type: string, minLength: 1, maxLength: 10000}
+                status: {type: string, enum: [reviewed, follow_up]}
+                expected_version: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: 已复核
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok, review, replayed, request_id]
+                properties:
+                  ok: {const: true}
+                  review: {$ref: '#/components/schemas/SessionReview'}
+                  replayed: {type: boolean}
+                  request_id: {$ref: '#/components/schemas/RequestId'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+
+  /v1/admin/{kind}:
+    get:
+      tags: [Admin]
+      operationId: listAdminItems
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {type: string, enum: [accounts, devices, tasks, audit]}
+        - {$ref: '#/components/parameters/Limit200'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: 管理列表；item 类型由 kind 决定
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminListResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/admin/accounts:
+    patch:
+      tags: [Admin]
+      operationId: patchAccountStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StatusPatchInput'}
+      responses:
+        '200':
+          description: 已更新或无变化重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusPatchResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+  /v1/admin/tasks:
+    patch:
+      tags: [Admin]
+      operationId: patchTaskStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/StatusPatchBase'}
+                - type: object
+                  properties:
+                    status: {type: string, enum: [pending, done]}
+      responses:
+        '200':
+          description: 已更新或无变化重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusPatchResponse'}
+        '400': {$ref: '#/components/responses/ValidationError'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  headers:
+    RequestId:
+      description: 请求关联 ID
+      schema: {$ref: '#/components/schemas/RequestId'}
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+    Cursor:
+      name: cursor
+      in: query
+      description: 服务端返回的不透明 base64url 游标
+      schema: {type: string, minLength: 2, maxLength: 1024}
+    Limit50:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+    Limit100:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Limit100Default100:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 100}
+    Limit200:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 200}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+  responses:
+    ValidationError:
+      description: 输入无效
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Unauthorized:
+      description: 未认证、token 过期或凭据无效
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Forbidden:
+      description: 角色或资源归属不允许
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Conflict:
+      description: 版本冲突或状态冲突
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    PreconditionRequired:
+      description: 缺少 expected_version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    TooLarge:
+      description: 请求体超过服务端上限
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    UnsupportedMedia:
+      description: 写请求必须为 application/json
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    RateLimited:
+      description: 登录尝试过多
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    AiFailure:
+      description: 模型响应无效
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Unavailable:
+      description: 数据库、DeepSeek 或服务暂不可用/繁忙
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    AiTimeout:
+      description: DeepSeek 超时
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    HealthUnavailable:
+      description: SQLite readiness 失败
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/HealthUnavailableResponse'}
+
+  schemas:
+    RequestId:
+      type: string
+      minLength: 8
+      maxLength: 128
+    ResourceId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[\p{L}\p{N}][\p{L}\p{N}._:@-]{0,127}$'
+    NullableResourceId:
+      oneOf:
+        - {$ref: '#/components/schemas/ResourceId'}
+        - type: 'null'
+    EmptyObject:
+      type: object
+      additionalProperties: false
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error, request_id]
+      properties:
+        error: {type: string}
+        details:
+          type: object
+          additionalProperties: true
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    OkResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, request_id]
+      properties:
+        ok: {const: true}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    Page:
+      type: object
+      additionalProperties: false
+      required: [limit, has_more, next_cursor]
+      properties:
+        limit: {type: integer, minimum: 1}
+        has_more: {type: boolean}
+        next_cursor:
+          oneOf:
+            - type: string
+            - type: 'null'
+    UserRole:
+      type: string
+      enum: [patient, doctor, admin, athlete, coach, moderator]
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, name, role]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        role: {$ref: '#/components/schemas/UserRole'}
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt, user, request_id]
+      properties:
+        token: {type: string, minLength: 40, maxLength: 100}
+        expiresAt: {type: integer, description: Unix epoch milliseconds}
+        user: {$ref: '#/components/schemas/User'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    LivenessResponse:
+      type: object
+      additionalProperties: false
+      required: [status, service, version, request_id]
+      properties:
+        status: {type: string, enum: [ok]}
+        service: {const: sport-api}
+        version: {const: 1.0.0}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    HealthUnavailableResponse:
+      type: object
+      additionalProperties: false
+      required: [status, database, request_id]
+      properties:
+        status: {const: unavailable}
+        database: {const: unavailable}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, service, version, database, migration_version, agent, realTrainingControl, request_id]
+      properties:
+        status: {type: string, enum: [ok]}
+        service: {const: sport-api}
+        version: {const: 1.0.0}
+        database: {type: string, enum: [ready]}
+        migration_version: {type: integer, minimum: 0}
+        agent:
+          type: object
+          additionalProperties: false
+          required: [configured, reachable, model]
+          properties:
+            configured: {type: boolean}
+            reachable: {const: unchecked}
+            model: {type: string}
+        realTrainingControl: {const: false}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+
+    SportProfileBase:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 30}
+        level: {type: string, enum: [入门, 新手, 规律训练, 进阶]}
+        goal: {type: string, minLength: 1, maxLength: 100}
+        scene: {type: string, enum: [居家, 健身房]}
+        minutes: {type: integer, enum: [15, 30, 45, 60]}
+        age:
+          oneOf: [{type: integer, minimum: 1, maximum: 120}, {type: 'null'}]
+        height:
+          oneOf: [{type: number, minimum: 50, maximum: 250}, {type: 'null'}]
+        weight:
+          oneOf: [{type: number, minimum: 10, maximum: 350}, {type: 'null'}]
+        sex:
+          oneOf: [{type: string, enum: [male, female]}, {type: 'null'}]
+        available_equipment:
+          oneOf:
+            - type: array
+              maxItems: 50
+              uniqueItems: true
+              items: {type: string, minLength: 1, maxLength: 60}
+            - type: 'null'
+    SportProfileInput:
+      allOf:
+        - {$ref: '#/components/schemas/SportProfileBase'}
+        - type: object
+          additionalProperties: false
+          required: [name, level, goal, scene, minutes, expected_version]
+          properties:
+            name: {}
+            level: {}
+            goal: {}
+            scene: {}
+            minutes: {}
+            age: {}
+            height: {}
+            weight: {}
+            sex: {}
+            available_equipment: {}
+            expected_version: {type: integer, minimum: 0}
+    SportProfile:
+      allOf:
+        - {$ref: '#/components/schemas/SportProfileBase'}
+        - type: object
+          additionalProperties: false
+          required: [name, level, goal, scene, minutes, age, height, weight, sex, available_equipment, version, updated_at]
+          properties:
+            name: {}
+            level: {}
+            goal: {}
+            scene: {}
+            minutes: {}
+            age: {}
+            height: {}
+            weight: {}
+            sex: {}
+            available_equipment: {}
+            version: {type: integer, minimum: 1}
+            updated_at: {type: string, format: date-time}
+    SportProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [profile, request_id]
+      properties:
+        profile:
+          oneOf:
+            - {$ref: '#/components/schemas/SportProfile'}
+            - type: 'null'
+        replayed:
+          type: boolean
+          description: 仅写响应提供；true 表示相同内容的安全重放。
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    SportMovement:
+      type: object
+      required: [id, name, area, group, target, watch, equipment, scenes, difficulty, cue, sets, reps, rest, version, reviewed, emgSupport]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 300}
+        name: {type: string, minLength: 1, maxLength: 300}
+        area: {type: string, minLength: 1, maxLength: 300}
+        group: {type: string, minLength: 1, maxLength: 300}
+        target: {type: string, minLength: 1, maxLength: 300}
+        watch: {type: string, minLength: 1, maxLength: 300}
+        equipment: {type: string, minLength: 1, maxLength: 300}
+        scenes:
+          type: array
+          maxItems: 20
+          items: {type: string, minLength: 1, maxLength: 60}
+        difficulty: {type: string, minLength: 1, maxLength: 300}
+        cue: {type: string, minLength: 1, maxLength: 3000}
+        sets: {type: integer, minimum: 1, maximum: 10}
+        reps: {type: integer, minimum: 1, maximum: 100}
+        rest: {type: integer, minimum: 0, maximum: 600}
+        version: {type: string, minLength: 1, maxLength: 300}
+        reviewed: {type: boolean}
+        emgSupport: {type: string, enum: [unavailable, preview, ready]}
+    SportDose:
+      type: object
+      required: [movement, sets, reps, rest]
+      properties:
+        movement: {$ref: '#/components/schemas/SportMovement'}
+        sets: {type: integer, minimum: 1, maximum: 10}
+        reps: {type: integer, minimum: 1, maximum: 100}
+        rest: {type: integer, minimum: 0, maximum: 600}
+    SportEmgUnavailableReason: {
+        "type": "string",
+        "enum": [
+          "no_samples",
+          "simulated",
+          "invalid_signal",
+          "channel_roles_unknown",
+          "rms_unavailable",
+          "raw_emg_required",
+          "comparison_unavailable",
+          "capture_limit",
+          "mixed_context",
+          "unit_unknown"
+        ]
+      }
+    SportEmgMetric: {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "reason"
+        ],
+        "properties": {
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SportEmgUnavailableReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/SportEmgUnavailableReason"
+              }
+            }
+          },
+          {
+            "properties": {
+              "value": {
+                "type": "number"
+              },
+              "reason": {
+                "type": "null"
+              }
+            }
+          }
+        ],
+        "description": "Unavailable values require an explicit reason; numeric client values require reason=null. No server analysis is computed."
+      }
+    SportEmgPercentMetric: {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SportEmgMetric"
+          },
+          {
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          }
+        ]
+      }
+    SportEmgDifferenceMetric: {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SportEmgMetric"
+          },
+          {
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": -100,
+                "maximum": 100
+              }
+            }
+          }
+        ]
+      }
+    SportEmgChangeMetric: {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SportEmgMetric"
+          },
+          {
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": -100,
+                "maximum": 1000000000000.0
+              }
+            }
+          }
+        ]
+      }
+    SportEmgIntegralMetric: {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SportEmgMetric"
+          },
+          {
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1000000000000.0
+              }
+            }
+          }
+        ]
+      }
+    SportEmgMetrics: {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ratio",
+          "difference",
+          "trend",
+          "rms",
+          "asymmetry",
+          "coactivation",
+          "iemg"
+        ],
+        "properties": {
+          "ratio": {
+            "$ref": "#/components/schemas/SportEmgPercentMetric"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/SportEmgDifferenceMetric"
+          },
+          "trend": {
+            "$ref": "#/components/schemas/SportEmgChangeMetric"
+          },
+          "rms": {
+            "$ref": "#/components/schemas/SportEmgChangeMetric"
+          },
+          "asymmetry": {
+            "$ref": "#/components/schemas/SportEmgPercentMetric"
+          },
+          "coactivation": {
+            "$ref": "#/components/schemas/SportEmgPercentMetric"
+          },
+          "iemg": {
+            "$ref": "#/components/schemas/SportEmgIntegralMetric"
+          }
+        }
+      }
+    SportEmgFrame: {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "timestamp",
+          "status",
+          "quality",
+          "target",
+          "watch",
+          "ratio",
+          "event",
+          "movement",
+          "set",
+          "bootId",
+          "epoch",
+          "source",
+          "calibrated",
+          "simulated"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[\\x20-\\x7e]*(?![\\s\\S])"
+          },
+          "quality": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[\\x20-\\x7e]*(?![\\s\\S])"
+          },
+          "target": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "watch": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000000.0
+          },
+          "event": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[\\x20-\\x7e]*(?![\\s\\S])"
+          },
+          "movement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Must exactly match a movement.id in the same report.plan."
+          },
+          "set": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Must not exceed sets on that report dose (not movement default sets)."
+          },
+          "bootId": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{16}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "epoch": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "adc",
+              "demo"
+            ]
+          },
+          "calibrated": {
+            "type": "boolean"
+          },
+          "simulated": {
+            "type": "boolean"
+          }
+        },
+        "description": "Flat last acquisition frame, not an RMS or raw-waveform analysis. target/watch have unsigned-32-bit amplitude bounds, without claiming physical units."
+      }
+    SportEmg: {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "source",
+          "transport",
+          "firmware",
+          "configuredChannels",
+          "observedFrames",
+          "validFrames",
+          "durationMs",
+          "gaps",
+          "interruptions",
+          "truncated",
+          "lastFrame",
+          "metrics"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "adc",
+              "demo",
+              "mixed"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "none",
+              "ble",
+              "wifi_snapshot",
+              "spp",
+              "mixed"
+            ]
+          },
+          "firmware": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "pattern": "^[\\x20-\\x7e]*(?![\\s\\S])"
+          },
+          "configuredChannels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "enum": [
+              1,
+              2,
+              null
+            ]
+          },
+          "observedFrames": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "validFrames": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Must be <= observedFrames; positive acquisition counts do not establish valid EMG analysis."
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Must be <= observedFrames * 1000."
+          },
+          "gaps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Must be <= observedFrames."
+          },
+          "interruptions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "Must be <= observedFrames."
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "lastFrame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SportEmgFrame"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null is permitted even with observed frames (for example, all frames were invalid). Must be null when observedFrames=0."
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SportEmgMetrics"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "observedFrames": {
+                  "const": 0
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "validFrames": {
+                  "const": 0
+                },
+                "durationMs": {
+                  "const": 0
+                },
+                "gaps": {
+                  "const": 0
+                },
+                "interruptions": {
+                  "const": 0
+                },
+                "lastFrame": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "source": {
+                  "const": "unknown"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "validFrames": {
+                  "const": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "properties": {
+                  "source": {
+                    "const": "adc"
+                  },
+                  "transport": {
+                    "not": {
+                      "const": "none"
+                    }
+                  },
+                  "validFrames": {
+                    "minimum": 1
+                  },
+                  "configuredChannels": {
+                    "const": 2
+                  },
+                  "lastFrame": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "const": "adc"
+                      },
+                      "calibrated": {
+                        "const": true
+                      },
+                      "simulated": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "metrics": {
+                  "properties": {
+                    "ratio": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "difference": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "trend": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "rms": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "asymmetry": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "coactivation": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "iemg": {
+                      "properties": {
+                        "value": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "description": "Version 1 client acquisition/analysis snapshot; state schema stays 4. The backend validates structure, limits and context only: it does not recompute metrics or certify actual hardware acquisition. Current F frames do not establish RMS units or left/right muscle roles; current collectors therefore send seven null values with explicit reasons and must not synthesize scores or algorithms. A future numeric metric requires source=adc, transport other than none, validFrames>0, configuredChannels=2 and a calibrated nonsimulated lastFrame with source=adc. demo/mixed/unknown sources and zero valid frames cannot carry numeric metrics. Cross-field count limits and frame movement/dose references are additionally enforced by the server."
+      }
+    SportReport:
+      type: object
+      required: [id, owner, plan, at, seconds, feeling, source, logs, skipped]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 100}
+        owner: {type: string, minLength: 1, maxLength: 100}
+        plan:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/SportDose'}
+        origin: {type: object}
+        at: {type: integer, minimum: 0, description: Unix epoch milliseconds}
+        seconds: {type: integer, minimum: 0, maximum: 604800}
+        feeling: {type: string, maxLength: 1000}
+        source: {type: string, enum: [ordinary, demo, mixed]}
+        review:
+          oneOf: [{type: string, maxLength: 10000}, {type: 'null'}]
+        emg:
+          description: 可选采集与分析快照；同 owner 和 report.id 的既有非空 emg 在传入省略或 null 时保留，null 不是清除指令。本次无清除 API；删除整份报告仍遵循原快照行为。
+          oneOf: [{$ref: '#/components/schemas/SportEmg'}, {type: 'null'}]
+        movementModes:
+          type: object
+          additionalProperties: {type: string, enum: [ORDINARY, DEMO, LIVE]}
+        logs:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [movement, name, set, reps, kg, assistance, mode]
+            properties:
+              movement: {type: string}
+              name: {type: string}
+              set: {type: integer, minimum: 1, maximum: 10}
+              reps: {type: integer, minimum: 1, maximum: 100}
+              kg: {type: number, minimum: 0, maximum: 1000}
+              assistance: {type: boolean}
+              mode: {type: string, enum: [ORDINARY, DEMO, LIVE]}
+        skipped:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [movement, set, reason]
+            properties:
+              movement: {type: string}
+              set: {type: integer, minimum: 1, maximum: 10}
+              reason: {type: string, minLength: 1, maxLength: 500}
+    SportState:
+      type: object
+      additionalProperties: false
+      required: [schema]
+      properties:
+        schema: {type: integer, minimum: 2, maximum: 4}
+        profile:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [id, name, level, goal, scene, minutes]
+              properties:
+                id: {type: string, minLength: 1, maxLength: 100}
+                name: {type: string, minLength: 1, maxLength: 30}
+                level: {type: string, enum: [入门, 新手, 规律训练, 进阶]}
+                goal: {type: string, minLength: 1, maxLength: 100}
+                scene: {type: string, enum: [居家, 健身房]}
+                minutes: {type: integer, enum: [15, 30, 45, 60]}
+                age: {oneOf: [{type: integer, minimum: 1, maximum: 120}, {type: 'null'}]}
+                height: {oneOf: [{type: number, minimum: 50, maximum: 250}, {type: 'null'}]}
+                weight: {oneOf: [{type: number, minimum: 10, maximum: 350}, {type: 'null'}]}
+                sex: {oneOf: [{type: string, enum: [male, female]}, {type: 'null'}]}
+                availableEquipment:
+                  oneOf:
+                    - type: array
+                      maxItems: 50
+                      uniqueItems: true
+                      items: {type: string, minLength: 1, maxLength: 60}
+                    - type: 'null'
+            - type: 'null'
+        draft: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/SportDose'}}
+        coachDraft: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/SportDose'}}
+        reports:
+          type: array
+          maxItems: 500
+          description: 每个快照中的 report.id 必须唯一（无论 emg 省略、null 或非空）；由服务器按 id 校验，JSON Schema uniqueItems 仅比较整个对象，不能表达此约束。
+          items: {$ref: '#/components/schemas/SportReport'}
+        membership: {oneOf: [{type: object}, {type: 'null'}]}
+        assignments: {type: array, maxItems: 500, items: {type: object}}
+        equipment: {type: array, maxItems: 100, items: {type: string}}
+        meals: {type: array, maxItems: 1000, items: {type: object}}
+        notes: {type: array, maxItems: 500, items: {type: string}}
+        mode: {type: string, enum: [ORDINARY, DEMO, LIVE]}
+        templates: {type: array, maxItems: 200, items: {type: object}}
+        draftOrigin: {type: object}
+        coachNote: {type: string, maxLength: 10000}
+        fuel: {type: object}
+        posts: {type: array, maxItems: 500, items: {type: object}}
+        gymName: {type: string, maxLength: 10000}
+        audit: {type: array, maxItems: 200, items: {type: string}}
+        voice: {type: boolean}
+        sharedReports: {type: array, maxItems: 2000, items: {type: string}}
+        savedMoves: {type: array, maxItems: 2000, items: {type: string}}
+        joinedSpaces: {type: array, maxItems: 100, items: {type: string}}
+        readMessages: {type: array, maxItems: 2000, items: {type: string}}
+        circleDraft: {oneOf: [{type: object}, {type: 'null'}]}
+    SportSnapshot:
+      type: object
+      additionalProperties: false
+      required: [state, version, updated_at]
+      properties:
+        state: {$ref: '#/components/schemas/SportState'}
+        version: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+    SportStateResponse:
+      type: object
+      additionalProperties: false
+      required: [snapshot, request_id]
+      properties:
+        snapshot:
+          oneOf:
+            - {$ref: '#/components/schemas/SportSnapshot'}
+            - type: 'null'
+        replayed:
+          type: boolean
+          description: 仅写响应提供；true 表示相同内容的安全重放。
+        request_id: {$ref: '#/components/schemas/RequestId'}
+
+    AgentConversation:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, version, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        title: {type: string, maxLength: 60}
+        status: {type: string, enum: [active]}
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    AgentMessage:
+      type: object
+      additionalProperties: false
+      required: [id, conversation_id, role, content, model, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        conversation_id: {$ref: '#/components/schemas/ResourceId'}
+        role: {type: string, enum: [user, assistant]}
+        content: {type: string}
+        model: {oneOf: [{type: string}, {type: 'null'}]}
+        created_at: {type: string, format: date-time}
+    Usage:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [promptTokens, completionTokens, totalTokens]
+          properties:
+            promptTokens: {oneOf: [{type: integer, minimum: 0}, {type: 'null'}]}
+            completionTokens: {oneOf: [{type: integer, minimum: 0}, {type: 'null'}]}
+            totalTokens: {oneOf: [{type: integer, minimum: 0}, {type: 'null'}]}
+        - type: 'null'
+    AgentChatResponse:
+      type: object
+      additionalProperties: false
+      required: [conversation, message, replayed, request_id]
+      properties:
+        conversation: {$ref: '#/components/schemas/AgentConversation'}
+        message: {$ref: '#/components/schemas/AgentMessage'}
+        replayed: {type: boolean}
+        usage: {$ref: '#/components/schemas/Usage'}
+        finish_reason: {oneOf: [{type: string}, {type: 'null'}]}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+
+    PatientSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, affected_side]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string}
+        affected_side: {oneOf: [{type: string, enum: [left, right, bilateral, none]}, {type: 'null'}]}
+    PatientListResponse:
+      type: object
+      additionalProperties: false
+      required: [patients, page, request_id]
+      properties:
+        patients: {type: array, items: {$ref: '#/components/schemas/PatientSummary'}}
+        page: {$ref: '#/components/schemas/Page'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    PatientProfile:
+      type: object
+      additionalProperties: false
+      required: [id, name, affected_side, diagnosis, sex, birth_date, phone, medical_record_no, rehab_start_date, stage, emergency_contact, emergency_phone, notes, updated_at, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string}
+        affected_side: {oneOf: [{type: string, enum: [left, right, bilateral, none]}, {type: 'null'}]}
+        diagnosis: {type: string}
+        sex: {type: string, enum: ['', male, female, other, unknown]}
+        birth_date: {type: string}
+        phone: {type: string}
+        medical_record_no: {type: string}
+        rehab_start_date: {type: string}
+        stage: {type: string}
+        emergency_contact: {type: string}
+        emergency_phone: {type: string}
+        notes: {type: string}
+        updated_at: {oneOf: [{type: string, format: date-time}, {type: 'null'}]}
+        version: {type: integer, minimum: 0}
+    PatientProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [profile, request_id]
+      properties:
+        profile: {$ref: '#/components/schemas/PatientProfile'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    PatientProfileInput:
+      type: object
+      additionalProperties: false
+      required: [name, affected_side, birth_date, medical_record_no, rehab_start_date, expected_version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        affected_side: {type: string, enum: [left, right, bilateral, none]}
+        birth_date: {type: string, format: date}
+        medical_record_no: {type: string, minLength: 1, maxLength: 100}
+        rehab_start_date: {type: string, format: date}
+        sex: {type: string, enum: ['', male, female, other, unknown]}
+        phone: {type: string, maxLength: 40}
+        stage: {type: string, maxLength: 100}
+        diagnosis: {type: string, maxLength: 1000}
+        emergency_contact: {type: string, maxLength: 100}
+        emergency_phone: {type: string, maxLength: 40}
+        notes: {type: string, maxLength: 10000}
+        expected_version: {type: integer, minimum: 0}
+    TimelineStage:
+      type: object
+      additionalProperties: false
+      required: [title, minutes, target, instruction]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        minutes: {type: integer, minimum: 1, maximum: 60}
+        target: {type: string, minLength: 1, maxLength: 200}
+        instruction: {type: string, minLength: 1, maxLength: 3000}
+    Prescription:
+      type: object
+      additionalProperties: false
+      required: [patient_id, doctor_id, duration_minutes, frequency_per_week, total_sessions, timeline, source, status, updated_at, version]
+      properties:
+        patient_id: {$ref: '#/components/schemas/ResourceId'}
+        doctor_id: {$ref: '#/components/schemas/ResourceId'}
+        duration_minutes: {type: integer, minimum: 1, maximum: 120}
+        frequency_per_week: {type: integer, minimum: 1, maximum: 7}
+        total_sessions: {type: integer, minimum: 1, maximum: 365}
+        timeline: {type: array, minItems: 1, maxItems: 20, items: {$ref: '#/components/schemas/TimelineStage'}}
+        source: {type: string}
+        status: {type: string}
+        updated_at: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+    PrescriptionResponse:
+      type: object
+      additionalProperties: false
+      required: [prescription, request_id]
+      properties:
+        prescription:
+          oneOf: [{$ref: '#/components/schemas/Prescription'}, {type: 'null'}]
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    PrescriptionInput:
+      type: object
+      additionalProperties: false
+      required: [duration_minutes, frequency_per_week, total_sessions, timeline]
+      properties:
+        duration_minutes: {type: integer, minimum: 1, maximum: 120}
+        frequency_per_week: {type: integer, minimum: 1, maximum: 7}
+        total_sessions: {type: integer, minimum: 1, maximum: 365}
+        timeline: {type: array, minItems: 1, maxItems: 20, items: {$ref: '#/components/schemas/TimelineStage'}}
+        expected_updated_at: {oneOf: [{type: string}, {type: 'null'}]}
+        expected_version: {type: integer, minimum: 0}
+    RehabSession:
+      type: object
+      additionalProperties: false
+      required: [id, patient_id, session_id, source, plan_id, mode, duration_seconds, reliability, symmetry, ratio, co_contraction, pain_before, pain_after, valid, needs_review, invalid_reasons, quality_summary, algorithm_version, created_at, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        patient_id: {$ref: '#/components/schemas/ResourceId'}
+        session_id: {$ref: '#/components/schemas/NullableResourceId'}
+        source: {type: string}
+        plan_id: {$ref: '#/components/schemas/NullableResourceId'}
+        mode: {type: string}
+        duration_seconds: {type: integer, minimum: 0}
+        reliability: {type: number}
+        symmetry: {oneOf: [{type: number}, {type: 'null'}]}
+        ratio: {oneOf: [{type: number}, {type: 'null'}]}
+        co_contraction: {oneOf: [{type: number}, {type: 'null'}]}
+        pain_before: {oneOf: [{type: integer}, {type: 'null'}]}
+        pain_after: {oneOf: [{type: integer}, {type: 'null'}]}
+        valid: {type: integer, enum: [0, 1]}
+        needs_review: {type: integer, enum: [0, 1]}
+        invalid_reasons: {oneOf: [{type: string}, {type: 'null'}]}
+        quality_summary: {oneOf: [{type: string}, {type: 'null'}]}
+        algorithm_version: {oneOf: [{type: string}, {type: 'null'}]}
+        created_at: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+    Advice:
+      type: object
+      additionalProperties: false
+      required: [id, patient_id, session_id, content, status, created_at, updated_at, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        patient_id: {$ref: '#/components/schemas/ResourceId'}
+        session_id: {$ref: '#/components/schemas/NullableResourceId'}
+        content: {type: string, minLength: 1, maxLength: 10000}
+        status: {type: string, enum: [draft, approved]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+    AdviceInput:
+      type: object
+      additionalProperties: false
+      required: [content, status]
+      properties:
+        content: {type: string, minLength: 1, maxLength: 10000}
+        status: {type: string, enum: [draft, approved]}
+        session_id: {$ref: '#/components/schemas/NullableResourceId'}
+        client_request_id: {type: string, minLength: 8, maxLength: 128}
+    AdviceListResponse:
+      type: object
+      additionalProperties: false
+      required: [advice, page, request_id]
+      properties:
+        advice: {type: array, items: {$ref: '#/components/schemas/Advice'}}
+        page: {$ref: '#/components/schemas/Page'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    AdviceWriteResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, advice, replayed, request_id]
+      properties:
+        ok: {const: true}
+        advice: {$ref: '#/components/schemas/Advice'}
+        replayed: {type: boolean}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    AdviceDraftResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, advice, replayed, request_id]
+      properties:
+        ok: {const: true}
+        advice: {$ref: '#/components/schemas/Advice'}
+        replayed: {type: boolean}
+        agent:
+          type: object
+          additionalProperties: false
+          required: [model, usage]
+          properties:
+            model: {type: string}
+            usage: {$ref: '#/components/schemas/Usage'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    SessionArtifact:
+      type: object
+      additionalProperties: false
+      required: [session_id, patient_id, frame_count, valid_frame_count, dropped_frame_count, version]
+      properties:
+        session_id: {$ref: '#/components/schemas/ResourceId'}
+        patient_id: {$ref: '#/components/schemas/ResourceId'}
+        frame_count: {type: integer, minimum: 0}
+        valid_frame_count: {type: integer, minimum: 0}
+        dropped_frame_count: {type: integer, minimum: 0}
+        version: {type: integer, minimum: 1}
+    SessionReview:
+      type: object
+      additionalProperties: false
+      required: [session_id, content, status, updated_at, version]
+      properties:
+        session_id: {$ref: '#/components/schemas/ResourceId'}
+        content: {type: string}
+        status: {type: string, enum: [reviewed, follow_up]}
+        updated_at: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
+    SessionReportResponse:
+      type: object
+      additionalProperties: false
+      required: [session, artifact, review, request_id]
+      properties:
+        session: {$ref: '#/components/schemas/RehabSession'}
+        artifact:
+          oneOf: [{$ref: '#/components/schemas/SessionArtifact'}, {type: 'null'}]
+        review:
+          oneOf: [{$ref: '#/components/schemas/SessionReview'}, {type: 'null'}]
+        request_id: {$ref: '#/components/schemas/RequestId'}
+
+    AdminAccount:
+      type: object
+      required: [id, name, role, identifier, status, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string}
+        role: {$ref: '#/components/schemas/UserRole'}
+        identifier: {type: string}
+        status: {type: string, enum: [active, suspended]}
+        version: {type: integer, minimum: 1}
+    AdminDevice:
+      type: object
+      required: [id, name, location, status, firmware_version, last_seen_at, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string}
+        location: {oneOf: [{type: string}, {type: 'null'}]}
+        status: {type: string}
+        firmware_version: {oneOf: [{type: string}, {type: 'null'}]}
+        last_seen_at: {oneOf: [{type: string}, {type: 'null'}]}
+        version: {type: integer, minimum: 1}
+    AdminTask:
+      type: object
+      required: [id, type, title, target_id, detail, priority, status, assignee, created_at, updated_at, version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        type: {type: string}
+        title: {type: string}
+        target_id: {type: string}
+        detail: {type: string}
+        priority: {type: string}
+        status: {type: string, enum: [pending, done]}
+        assignee: {oneOf: [{type: string}, {type: 'null'}]}
+        created_at: {type: string}
+        updated_at: {type: string}
+        version: {type: integer, minimum: 1}
+    AuditItem:
+      type: object
+      required: [id, actor_id, actor_role, action, target, created_at, request_id]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        actor_id: {type: string}
+        actor_role: {type: string}
+        action: {type: string}
+        target: {type: string}
+        created_at: {type: string}
+        request_id: {oneOf: [{$ref: '#/components/schemas/RequestId'}, {type: 'null'}]}
+    AdminListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, page, request_id]
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+              - {$ref: '#/components/schemas/AdminAccount'}
+              - {$ref: '#/components/schemas/AdminDevice'}
+              - {$ref: '#/components/schemas/AdminTask'}
+              - {$ref: '#/components/schemas/AuditItem'}
+        page: {$ref: '#/components/schemas/Page'}
+        request_id: {$ref: '#/components/schemas/RequestId'}
+    StatusPatchBase:
+      type: object
+      additionalProperties: false
+      required: [id, status, expected_version]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        status: {type: string}
+        expected_version: {type: integer, minimum: 0}
+    StatusPatchInput:
+      allOf:
+        - {$ref: '#/components/schemas/StatusPatchBase'}
+        - type: object
+          properties:
+            status: {type: string, enum: [active, suspended]}
+    StatusPatchResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, id, status, version, replayed, request_id]
+      properties:
+        ok: {const: true}
+        id: {$ref: '#/components/schemas/ResourceId'}
+        status: {type: string}
+        version: {type: integer, minimum: 1}
+        replayed: {type: boolean}
+        request_id: {$ref: '#/components/schemas/RequestId'}

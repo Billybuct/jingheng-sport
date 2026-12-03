@@ -1,0 +1,31 @@
+package com.myobalance.duo
+import org.junit.Assert.*
+import org.junit.Test
+
+class SportDomainTest {
+    private val m=SportMovement("sport-1","测试推举","肩部","前束","三角肌前束","上斜方肌","哑铃",listOf("居家","健身房"),"基础控制","保持稳定",2,10,30,"test",emgSupport="preview")
+    private fun active(plan:List<SportDose> = listOf(SportDose(m))):SportFlow{var f=SportRules.begin("s",plan,mode=SportMode.DEMO);f=SportRules.advance(f);f=SportRules.advance(SportRules.check(f,true));repeat(5){f=SportRules.tick(f)};f=SportRules.advance(f);repeat(4){f=SportRules.tick(f)};return SportRules.advance(f)}
+    @Test fun doseBoundsEnforced(){assertFalse(SportDose(m,0).valid());assertFalse(SportDose(m,reps=101).valid());assertFalse(SportDose(m,rest=-1).valid());assertTrue(SportDose(m,rest=0).valid())}
+    @Test fun emptyOrDuplicatePlansRejected(){assertThrows(IllegalArgumentException::class.java){SportRules.begin("x",emptyList())};assertThrows(IllegalArgumentException::class.java){SportRules.begin("x",listOf(SportDose(m),SportDose(m)))}}
+    @Test fun planIsImmutableSnapshot(){val list=mutableListOf(SportDose(m));val f=SportRules.begin("x",list);list[0]=SportDose(m,sets=9);assertEquals(2,f.plan[0].sets)}
+    @Test fun requiresPlacementAndSeparateReference(){val f=SportRules.advance(SportRules.begin("x",listOf(SportDose(m)),mode=SportMode.DEMO));assertEquals(SportPhase.PLACEMENT,SportRules.advance(f).phase);assertEquals(SportPhase.REST_CAL,SportRules.advance(SportRules.check(f,true)).phase)}
+    @Test fun recordingCannotHappenDuringPreparation(){val f=SportRules.begin("x",listOf(SportDose(m)),mode=SportMode.DEMO);assertEquals(f,SportRules.log(f,10,10.0));assertNull(SportRules.report(f,0,""))}
+    @Test fun setsHaveActualRepsAndLoad(){val f=SportRules.log(active(),8,7.5);assertEquals(8,f.logs.single().reps);assertEquals(7.5,f.logs.single().kg,0.0);assertEquals(SportPhase.REST,f.phase)}
+    @Test fun duplicateRecordDoesNotAdvanceTwice(){val f=SportRules.log(active(),10,10.0);assertEquals(f,SportRules.log(f,10,10.0))}
+    @Test fun invalidOrPausedLogsRejected(){val f=active();listOf(-1.0,Double.NaN,1001.0).forEach{assertEquals(f,SportRules.log(f,10,it))};assertEquals(f,SportRules.log(f,0,1.0));val p=SportRules.pause(f);assertEquals(p,SportRules.log(p,10,1.0))}
+    @Test fun restEndsAtNextSet(){var f=SportRules.log(active(),10,10.0);repeat(30){f=SportRules.tick(f)};assertEquals(SportPhase.ACTIVE,f.phase);assertEquals(2,f.set);assertEquals(1,f.logs.size)}
+    @Test fun zeroRestImmediatelyStartsNextSet(){val f=SportRules.log(active(listOf(SportDose(m,rest=0))),10,0.0);assertEquals(SportPhase.REST,f.phase);assertEquals(1,f.set);assertEquals(2,SportRules.tick(f).set)}
+    @Test fun incompleteRepsNotFullCompletion(){var f=active(listOf(SportDose(m,sets=1)));f=SportRules.log(f,8,1.0);f=SportRules.advance(f);assertFalse(SportRules.report(f,1,"")!!.completed)}
+    @Test fun everyPlannedSetRequiredForCompletion(){var f=active();f=SportRules.log(f,10,1.0);f=SportRules.advance(f);f=SportRules.log(f,10,1.0);f=SportRules.advance(f);assertTrue(SportRules.report(f,1,"")!!.completed)}
+    @Test fun skipNeedsReasonAndNeverCountsAsCompleted(){val f=active();assertEquals(f,SportRules.skip(f,""));val skipped=SportRules.skip(f,"疲劳");val r=SportRules.report(SportRules.advance(skipped),0,"")!!;assertEquals(2,r.skipped.size);assertFalse(r.completed)}
+    @Test fun samePlacementRequiresNewReference(){val second=m.copy(id="sport-2",name="另一个动作");var f=active(listOf(SportDose(m,sets=1),SportDose(second,sets=1)));f=SportRules.log(f,10,0.0);f=SportRules.advance(f);assertEquals(1,f.index);assertEquals(SportPhase.REFERENCE_WAIT,f.phase)}
+    @Test fun changedPlacementRequiresElectrodeCheck(){val second=m.copy(id="sport-2",target="背阔肌");var f=active(listOf(SportDose(m,sets=1),SportDose(second,sets=1)));f=SportRules.advance(SportRules.log(f,10,0.0));assertEquals(SportPhase.PLACEMENT,f.phase);assertFalse(f.checked)}
+    @Test fun backgroundInterruptsCalibration(){var f=SportRules.advance(SportRules.begin("x",listOf(SportDose(m)),mode=SportMode.DEMO));f=SportRules.advance(SportRules.check(f,true));f=SportRules.background(f);assertEquals(SportPhase.PLACEMENT,f.phase);assertTrue(f.paused);assertFalse(f.checked);assertEquals(f,SportRules.tick(f))}
+    @Test fun noEmptyReportAndOwnerKept(){assertNull(SportRules.report(SportRules.end(active()),0,""));val f=SportRules.begin("x",listOf(SportDose(m)),ownerId="member-A");assertEquals("member-A",f.ownerId)}
+    @Test fun consentScopesIndependent(){val membership=SportMembership("a",plans=true,reports=false);assertTrue(SportServiceRules.canPlan(membership,"a"));assertFalse(SportServiceRules.canReview(membership,"a"));assertFalse(SportServiceRules.canPlan(membership,"b"));assertFalse(SportServiceRules.canPlan(membership.copy(active=false),"a"))}
+    @Test fun cannotReceiveOtherMemberOrOrganizationAssignment(){val a=SportAssignment("x","b","demo-gym","demo-coach",1,listOf(SportDose(m)));assertEquals(a,SportServiceRules.receive(a,SportMembership("a")));val wrong=a.copy(profileId="a",gymId="other");assertEquals(wrong,SportServiceRules.receive(wrong,SportMembership("a")))}
+    @Test fun receivingDoesNotChangePlanVersion(){val a=SportAssignment("x","a","demo-gym","demo-coach",3,listOf(SportDose(m)));val received=SportServiceRules.receive(a,SportMembership("a"));assertEquals("已领取",received.status);assertEquals(3,received.version);assertEquals(received,SportServiceRules.receive(received,SportMembership("a")))}
+    @Test fun assistanceWeightNotExternalLoad(){val f=SportRules.log(active(listOf(SportDose(m.copy(name="辅助引体向上"),sets=1))),10,20.0);assertTrue(f.logs.single().assistance)}
+    @Test fun modernProfileSexMappingMatchesDomain(){assertEquals("male",profileSexValue("男"));assertEquals("female",profileSexValue("女"));assertNull(profileSexValue("其他"));assertEquals("男",profileSexLabel("male"));assertEquals("女",profileSexLabel("female"));assertEquals("其他",profileSexLabel(null))}
+    @Test fun modernProfileMetricsUseDomainBounds(){assertTrue(validProfileMetrics("1","50","10"));assertTrue(validProfileMetrics("120","250","350"));assertFalse(validProfileMetrics("0","170","60"));assertFalse(validProfileMetrics("25","49.9","60"));assertFalse(validProfileMetrics("25","170","351"));assertFalse(validProfileMetrics("25.5","170","60"))}
+}

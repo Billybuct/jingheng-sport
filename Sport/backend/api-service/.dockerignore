@@ -1,0 +1,10 @@
+*
+!server.mjs
+!provision.mjs
+!provision-batch.mjs
+!smoke-login.mjs
+!package.json
+!Dockerfile
+!Agent Prompt.md
+!lib
+!lib/**

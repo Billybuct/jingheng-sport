@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- SportEndpointPolicy still limits HTTP endpoints to loopback/private hosts. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

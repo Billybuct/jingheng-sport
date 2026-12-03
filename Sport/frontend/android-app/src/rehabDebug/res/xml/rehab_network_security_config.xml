@@ -1,0 +1,4 @@
+<network-security-config>
+    <!-- Debug only: PortalRules still restricts configurable HTTP endpoints to loopback/RFC1918. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

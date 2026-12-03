@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- main/AndroidManifest.xml 也给了一个（sport flavor 用它）。rehab 要用自己那份，这里显式覆盖 -->
+    <application android:networkSecurityConfig="@xml/rehab_network_security_config"
+        tools:replace="android:networkSecurityConfig">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.reports" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/rehab_report_paths" />
+        </provider>
+    </application>
+</manifest>

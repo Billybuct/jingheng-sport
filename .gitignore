@@ -1,0 +1,38 @@
+# Credentials and local business data
+账号密码.md
+**/runtime/
+**/private/
+**/.env
+**/.env.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+
+# Build systems and local toolchains
+**/.gradle/
+**/.kotlin/
+**/build/
+**/node_modules/
+**/.codex-tools/
+**/artifacts/
+**/.idea/
+**/.vscode/
+*.iml
+local.properties
+
+# Generated delivery artifacts
+**/dist/
+*.apk
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+

@@ -1,0 +1,14 @@
+{
+  "name": "sport-api-service",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {"node": ">=22.13.0"},
+  "scripts": {
+    "start": "node server.mjs",
+    "provision:batch": "node provision-batch.mjs",
+    "smoke:login": "node smoke-login.mjs",
+    "check": "node --check server.mjs && node --check provision.mjs && node --check provision-batch.mjs && node --check smoke-login.mjs && node --check fixture.mjs && node --check lib/auth.mjs && node --check lib/config.mjs && node --check lib/database.mjs && node --check lib/deepseek.mjs && node --check lib/service.mjs && node --check lib/sport-domain.mjs && node --check lib/validation.mjs",
+    "test": "node --test *.test.mjs"
+  }
+}
